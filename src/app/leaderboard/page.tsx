@@ -65,7 +65,7 @@ export default async function LeaderboardPage() {
     .sort((a, b) => b.points - a.points);
 
   return (
-    <div className="p-8">
+    <div className="mx-auto max-w-2xl p-8">
       <h1 className="font-display text-2xl mb-6">Leaderboard</h1>
 
       <div className="max-w-lg divide-y divide-rule border-t border-rule">

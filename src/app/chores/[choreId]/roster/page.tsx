@@ -50,15 +50,19 @@ export default async function RosterPage({
   }
 
   return (
-    <div className="p-8">
+    <div className="mx-auto max-w-3xl p-8">
       <h1 className="font-display text-2xl mb-2">{chore.name} — Roster</h1>
       <p className="mb-6 text-sm text-ink/60">
         Generate or regenerate the rotating duty schedule below.
       </p>
 
-      <RosterForm choreId={choreId} householdId={chore.household_id} />
+      <RosterForm
+        choreId={choreId}
+        householdId={chore.household_id}
+        members={members ?? []}
+      />
 
-      <div className="mt-8 max-w-lg">
+      <div className="mt-8">
         {[...grouped.entries()].map(([monthKey, monthEntries]) => (
           <div key={monthKey} className="mb-6">
             <p className="mb-2 px-1 text-sm font-medium text-ink/50">

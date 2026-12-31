@@ -2,87 +2,106 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import RespondButtons from "./respond-buttons";
 
+const formatDay = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+
 export default async function SwapsPage() {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) {
-    redirect("/login");
-  }
+  if (!user) redirect("/login");
 
   const { data: membership } = await supabase
     .from("household_members")
     .select("household_id")
     .eq("user_id", user.id)
     .maybeSingle();
-
-  if (!membership) {
-    redirect("/household");
-  }
+  if (!membership) redirect("/household");
 
   const { data: requests } = await supabase
     .from("swap_requests")
     .select(
-      "id, status, chores(name), requested_by_profile:profiles!swap_requests_requested_by_fkey(display_name, email), requested_to_profile:profiles!swap_requests_requested_to_fkey(display_name, email)",
+      "id, status, requested_to, chores(name), chore_roster_entries(duty_date), requested_by_profile:profiles!swap_requests_requested_by_fkey(display_name, email), requested_to_profile:profiles!swap_requests_requested_to_fkey(display_name, email)",
     )
     .eq("household_id", membership.household_id)
     .order("created_at", { ascending: false });
 
+  const name = (p: { display_name: string | null; email: string } | null) =>
+    p?.display_name || p?.email.split("@")[0] || "Unknown";
+
   const incoming = (requests ?? []).filter(
-    (r) => r.requested_to_profile && r.status === "pending",
+    (r) => r.requested_to === user.id && r.status === "pending",
   );
 
   return (
-    <div className="p-8">
-      <h1 className="font-display text-2xl mb-6">Swap Requests</h1>
+    <main className="mx-auto max-w-3xl space-y-5 px-6 py-8">
+      <h1 className="font-display text-3xl">Swaps</h1>
 
-      <h2 className="font-display text-lg mb-2">Incoming</h2>
-      <div className="mb-8 divide-y divide-rule border-t border-rule">
+      <section className="rounded-xl border border-rule bg-white p-5">
+        <h2 className="mb-2 font-display text-lg">Waiting for you</h2>
         {incoming.length ? (
-          incoming.map((req) => (
-            <div
-              key={req.id}
-              className="flex items-center justify-between py-3"
-            >
-              <p className="text-sm">
-                {req.requested_by_profile?.display_name ||
-                  req.requested_by_profile?.email}{" "}
-                wants to swap <strong>{req.chores?.name}</strong> with you
-              </p>
-              <RespondButtons requestId={req.id} />
-            </div>
-          ))
-        ) : (
-          <p className="py-4 text-sm text-ink/50">No incoming requests.</p>
-        )}
-      </div>
-
-      <h2 className="font-display text-lg mb-2">All requests</h2>
-      <div className="divide-y divide-rule border-t border-rule">
-        {(requests ?? []).map((req) => (
-          <div key={req.id} className="py-3 text-sm text-ink/60">
-            {req.chores?.name} ·{" "}
-            {req.requested_by_profile?.display_name ||
-              req.requested_by_profile?.email}{" "}
-            →{" "}
-            {req.requested_to_profile?.display_name ||
-              req.requested_to_profile?.email}{" "}
-            ·{" "}
-            <span
-              className={
-                req.status === "accepted"
-                  ? "text-pine"
-                  : req.status === "declined"
-                    ? "text-red-600"
-                    : "text-amber"
-              }
-            >
-              {req.status}
-            </span>
+          <div className="divide-y divide-rule">
+            {incoming.map((r) => (
+              <div
+                key={r.id}
+                className="flex items-center justify-between gap-4 py-3 text-sm"
+              >
+                <p>
+                  {name(r.requested_by_profile)} asks you to cover{" "}
+                  <strong>{r.chores?.name}</strong>
+                  {r.chore_roster_entries &&
+                    ` on ${formatDay(r.chore_roster_entries.duty_date)}`}
+                </p>
+                <RespondButtons requestId={r.id} />
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-    </div>
+        ) : (
+          <p className="text-sm text-ink/50">Nothing to answer.</p>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-rule bg-white p-5">
+        <h2 className="mb-2 font-display text-lg">History</h2>
+        {requests?.length ? (
+          <div className="divide-y divide-rule">
+            {requests.map((r) => (
+              <div
+                key={r.id}
+                className="flex items-center justify-between gap-4 py-3 text-sm"
+              >
+                <p>
+                  {r.chores?.name}
+                  {r.chore_roster_entries &&
+                    `, ${formatDay(r.chore_roster_entries.duty_date)}`}
+                  {" · "}
+                  {name(r.requested_by_profile)} →{" "}
+                  {name(r.requested_to_profile)}
+                </p>
+                <span
+                  className={
+                    r.status === "accepted"
+                      ? "text-pine"
+                      : r.status === "declined"
+                        ? "text-red-600"
+                        : "text-amber"
+                  }
+                >
+                  {r.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-ink/50">No swaps yet.</p>
+        )}
+      </section>
+    </main>
   );
 }

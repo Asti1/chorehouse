@@ -21,6 +21,7 @@ export type Database = {
           completed_by: string
           household_id: string
           id: string
+          roster_entry_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -29,6 +30,7 @@ export type Database = {
           completed_by: string
           household_id: string
           id?: string
+          roster_entry_id?: string | null
         }
         Update: {
           chore_id?: string
@@ -36,6 +38,7 @@ export type Database = {
           completed_by?: string
           household_id?: string
           id?: string
+          roster_entry_id?: string | null
         }
         Relationships: [
           {
@@ -57,6 +60,13 @@ export type Database = {
             columns: ["household_id"]
             isOneToOne: false
             referencedRelation: "households"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chore_logs_roster_entry_id_fkey"
+            columns: ["roster_entry_id"]
+            isOneToOne: false
+            referencedRelation: "chore_roster_entries"
             referencedColumns: ["id"]
           },
         ]
@@ -113,6 +123,7 @@ export type Database = {
           due_date: string | null
           household_id: string
           id: string
+          is_roster_duty: boolean
           name: string
           points: number
           recurrence_days: number | null
@@ -126,6 +137,7 @@ export type Database = {
           due_date?: string | null
           household_id: string
           id?: string
+          is_roster_duty?: boolean
           name: string
           points?: number
           recurrence_days?: number | null
@@ -138,6 +150,7 @@ export type Database = {
           due_date?: string | null
           household_id?: string
           id?: string
+          is_roster_duty?: boolean
           name?: string
           points?: number
           recurrence_days?: number | null
@@ -303,6 +316,7 @@ export type Database = {
           id: string
           requested_by: string
           requested_to: string
+          roster_entry_id: string | null
           status: string
         }
         ComputedFields: never
@@ -313,6 +327,7 @@ export type Database = {
           id?: string
           requested_by: string
           requested_to: string
+          roster_entry_id?: string | null
           status?: string
         }
         Update: {
@@ -322,6 +337,7 @@ export type Database = {
           id?: string
           requested_by?: string
           requested_to?: string
+          roster_entry_id?: string | null
           status?: string
         }
         Relationships: [
@@ -353,6 +369,13 @@ export type Database = {
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "swap_requests_roster_entry_id_fkey"
+            columns: ["roster_entry_id"]
+            isOneToOne: false
+            referencedRelation: "chore_roster_entries"
+            referencedColumns: ["id"]
+          },
         ]
       }
     }
@@ -360,7 +383,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      complete_turn: { Args: { p_entry_id: string }; Returns: undefined }
+      get_household_id_by_invite_code: {
+        Args: { code: string }
+        Returns: string
+      }
+      leave_household: { Args: { p_household_id: string }; Returns: undefined }
+      my_household_ids: { Args: Record<PropertyKey, never>; Returns: string[] }
+      respond_turn_swap: {
+        Args: { p_accept: boolean; p_request_id: string }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

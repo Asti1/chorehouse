@@ -5,6 +5,21 @@ import { revalidatePath } from "next/cache";
 
 export type SwapActionState = { error: string | null };
 
+async function notify(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  householdId: string,
+  message: string,
+  link?: string,
+) {
+  await supabase.from("notifications").insert({
+    user_id: userId,
+    household_id: householdId,
+    message,
+    link: link ?? null,
+  });
+}
+
 export async function createSwapRequest(
   prevState: SwapActionState,
   formData: FormData,
@@ -31,7 +46,6 @@ export async function createSwapRequest(
     requested_by: user.id,
     requested_to: requestedTo,
   });
-
   if (error) return { error: error.message };
 
   await notify(
@@ -46,6 +60,7 @@ export async function createSwapRequest(
   revalidatePath("/swaps");
   return { error: null };
 }
+
 export async function respondToSwapRequest(requestId: string, accept: boolean) {
   const supabase = await createClient();
   const {
@@ -55,33 +70,40 @@ export async function respondToSwapRequest(requestId: string, accept: boolean) {
 
   const { data: request, error: fetchError } = await supabase
     .from("swap_requests")
-    .select("chore_id, requested_to, requested_by, household_id, chores(name)")
+    .select(
+      "chore_id, roster_entry_id, requested_to, requested_by, household_id, chores(name)",
+    )
     .eq("id", requestId)
     .single();
 
-  if (fetchError || !request) {
-    return { error: "Swap request not found" };
-  }
-
+  if (fetchError || !request) return { error: "Swap request not found" };
   if (request.requested_to !== user.id) {
     return { error: "Not authorized to respond to this request" };
   }
 
-  if (accept) {
-    const { error: updateChoreError } = await supabase
-      .from("chores")
-      .update({ assigned_to: user.id })
-      .eq("id", request.chore_id);
+  if (request.roster_entry_id) {
+    // Rotating turn: the database function changes the name and the status
+    const { error } = await supabase.rpc("respond_turn_swap", {
+      p_request_id: requestId,
+      p_accept: accept,
+    });
+    if (error) return { error: error.message };
+  } else {
+    // One-time chore
+    if (accept) {
+      const { error } = await supabase
+        .from("chores")
+        .update({ assigned_to: user.id })
+        .eq("id", request.chore_id);
+      if (error) return { error: error.message };
+    }
 
-    if (updateChoreError) return { error: updateChoreError.message };
+    const { error } = await supabase
+      .from("swap_requests")
+      .update({ status: accept ? "accepted" : "declined" })
+      .eq("id", requestId);
+    if (error) return { error: error.message };
   }
-
-  const { error: updateRequestError } = await supabase
-    .from("swap_requests")
-    .update({ status: accept ? "accepted" : "declined" })
-    .eq("id", requestId);
-
-  if (updateRequestError) return { error: updateRequestError.message };
 
   await notify(
     supabase,
@@ -94,19 +116,4 @@ export async function respondToSwapRequest(requestId: string, accept: boolean) {
   revalidatePath("/chores");
   revalidatePath("/swaps");
   return { error: null };
-}
-
-async function notify(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  householdId: string,
-  message: string,
-  link?: string,
-) {
-  await supabase.from("notifications").insert({
-    user_id: userId,
-    household_id: householdId,
-    message,
-    link: link ?? null,
-  });
 }

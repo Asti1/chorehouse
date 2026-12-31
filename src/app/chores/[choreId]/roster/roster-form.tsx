@@ -14,12 +14,19 @@ const DAYS = [
   "Saturday",
 ];
 
+type Member = {
+  user_id: string;
+  profiles: { display_name: string | null; email: string } | null;
+};
+
 export default function RosterForm({
   choreId,
   householdId,
+  members,
 }: {
   choreId: string;
   householdId: string;
+  members: Member[];
 }) {
   const [state, formAction, pending] = useActionState(
     generateRoster,
@@ -33,6 +40,23 @@ export default function RosterForm({
     >
       <input type="hidden" name="choreId" value={choreId} />
       <input type="hidden" name="householdId" value={householdId} />
+
+      <div>
+        <p className="mb-2 text-sm text-ink/60">Who&apos;s in the rotation</p>
+        <div className="flex flex-wrap gap-3">
+          {members.map((m) => (
+            <label key={m.user_id} className="flex items-center gap-1 text-sm">
+              <input
+                type="checkbox"
+                name="participants"
+                value={m.user_id}
+                defaultChecked
+              />
+              {m.profiles?.display_name || m.profiles?.email}
+            </label>
+          ))}
+        </div>
+      </div>
 
       <div>
         <p className="mb-2 text-sm text-ink/60">Days of the week</p>

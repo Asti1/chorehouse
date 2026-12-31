@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 
 export type ActionState = {
   error: string | null;
@@ -68,21 +69,18 @@ export async function joinHousehold(
   if (existingMembership) {
     return { error: "You are already in a household" };
   }
-  const { data: household, error } = await supabase
-    .from("households")
-    .select("id")
-    .eq("invite_code", inviteCode)
-    .single();
-  console.log("CREATE HOUSEHOLD - user.id:", user.id);
-  console.log("CREATE HOUSEHOLD - full error:", JSON.stringify(error, null, 2));
+  const { data: householdId, error } = await supabase.rpc(
+    "get_household_id_by_invite_code",
+    { code: inviteCode },
+  );
 
-  if (error || !household) {
+  if (error || !householdId) {
     return { error: "Invalid invite code" };
   }
 
   const { error: memberError } = await supabase
     .from("household_members")
-    .insert({ household_id: household.id, user_id: user.id });
+    .insert({ household_id: householdId, user_id: user.id });
 
   if (memberError) {
     return { error: memberError.message };
@@ -126,4 +124,22 @@ export async function updateAISettings(
   }
 
   return { error: null };
+}
+
+export async function leaveHousehold(householdId: string) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Not logged in" };
+
+  const { error } = await supabase.rpc("leave_household", {
+    p_household_id: householdId,
+  });
+
+  if (error) return { error: error.message };
+
+  revalidatePath("/household");
+  revalidatePath("/dashboard");
+  redirect("/household");
 }

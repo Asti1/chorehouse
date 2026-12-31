@@ -28,7 +28,7 @@ export default async function Nav() {
           {membership?.households && (
             <Link
               href="/household"
-              className="rounded-full bg-pine-light px-3 py-1 text-sm text-pine"
+              className="whitespace-nowrap text-sm text-ink/60"
             >
               {membership.households.name}
             </Link>
@@ -36,8 +36,8 @@ export default async function Nav() {
         </div>
 
         <div className="flex items-center gap-6 text-sm">
-          <Link href="/dashboard">Dashboard</Link>
-          <Link href="/chores">Chores</Link>
+          <Link href="/dashboard">Home</Link>
+          <Link href="/chores">Schedule</Link>
           <Link href="/household">Household</Link>
           <Link href="/swaps" className="text-sm">
             Swaps

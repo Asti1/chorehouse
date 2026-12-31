@@ -4,26 +4,27 @@ import { useTransition } from "react";
 import { respondToSwapRequest } from "@/lib/actions/swap";
 
 export default function RespondButtons({ requestId }: { requestId: string }) {
-  const [isPending, startTransition] = useTransition();
+  const [pending, start] = useTransition();
 
   function respond(accept: boolean) {
-    startTransition(async () => {
-      await respondToSwapRequest(requestId, accept);
+    start(async () => {
+      const result = await respondToSwapRequest(requestId, accept);
+      if (result?.error) alert(result.error);
     });
   }
 
   return (
-    <div className="flex gap-2">
+    <div className="flex shrink-0 gap-2">
       <button
         onClick={() => respond(true)}
-        disabled={isPending}
+        disabled={pending}
         className="rounded-full bg-pine px-3 py-1 text-xs text-white disabled:opacity-50"
       >
         Accept
       </button>
       <button
         onClick={() => respond(false)}
-        disabled={isPending}
+        disabled={pending}
         className="rounded-full border border-rule px-3 py-1 text-xs disabled:opacity-50"
       >
         Decline

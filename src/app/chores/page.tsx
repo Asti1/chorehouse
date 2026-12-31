@@ -1,176 +1,217 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import ChoreForm from "./chore-form";
+import AddChore from "./add-chore";
 import MarkDoneButton from "./mark-done-button";
 import SwapRequestForm from "./swap-request-form";
-import AIFeatureButton from "./ai-feature-button";
-import Link from "next/link";
-export default async function ChoresPage() {
+import { DoneButton, RemoveButton, SwapButton } from "./turn-buttons";
+
+const TIME_ZONE = "America/Los_Angeles";
+const formatDay = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+
+export default async function SchedulePage() {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) {
-    redirect("/login");
-  }
+  if (!user) redirect("/login");
 
   const { data: membership } = await supabase
     .from("household_members")
     .select("household_id")
     .eq("user_id", user.id)
     .maybeSingle();
+  if (!membership) redirect("/household");
+  const householdId = membership.household_id;
 
-  if (!membership) {
-    redirect("/household");
-  }
-  const { data: members } = await supabase
-    .from("household_members")
-    .select("user_id, profiles(email, display_name)")
-    .eq("household_id", membership.household_id);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+  const weekAgo = new Date(Date.parse(today) - 7 * 86400000)
+    .toISOString()
+    .slice(0, 10);
 
-  const { data: chores } = await supabase
-    .from("chores")
-    .select(
-      "id, name, description, points, assigned_to, due_date, recurrence_days, profiles(email, display_name)",
-    )
-    .eq("household_id", membership.household_id)
-    .order("created_at", { ascending: false });
-  const sortedChores = [...(chores ?? [])].sort((a, b) => {
-    const today = new Date().toISOString().slice(0, 10);
-    const aOverdue = a.due_date && a.due_date < today;
-    const bOverdue = b.due_date && b.due_date < today;
-    if (aOverdue && !bOverdue) return -1;
-    if (!aOverdue && bOverdue) return 1;
-    return 0;
-  });
-  const { data: recentLogs } = await supabase
-    .from("chore_logs")
-    .select("chore_id, completed_at, profiles(email, display_name)")
-    .eq("household_id", membership.household_id)
-    .order("completed_at", { ascending: false });
-  const lastCompletedByChore = new Map<
-    string,
-    {
-      completed_at: string;
-      profiles: { email: string; display_name: string | null } | null;
-    }
-  >();
+  const [
+    { data: members },
+    { data: chores },
+    { data: entries },
+    { data: logs },
+  ] = await Promise.all([
+    supabase
+      .from("household_members")
+      .select("user_id, profiles(display_name, email)")
+      .eq("household_id", householdId),
+    supabase
+      .from("chores")
+      .select(
+        "id, name, assigned_to, due_date, recurrence_days, is_roster_duty",
+      )
+      .eq("household_id", householdId)
+      .order("created_at"),
+    supabase
+      .from("chore_roster_entries")
+      .select("id, chore_id, duty_date, assignee_ids")
+      .eq("household_id", householdId)
+      .gte("duty_date", weekAgo)
+      .order("duty_date"),
+    supabase
+      .from("chore_logs")
+      .select("chore_id, roster_entry_id")
+      .eq("household_id", householdId),
+  ]);
 
-  for (const log of recentLogs ?? []) {
-    if (!lastCompletedByChore.has(log.chore_id)) {
-      lastCompletedByChore.set(log.chore_id, log);
-    }
-  }
-
+  const names = new Map(
+    (members ?? []).map((m) => [
+      m.user_id,
+      m.profiles?.display_name || m.profiles?.email.split("@")[0] || "Unknown",
+    ]),
+  );
+  const duties = (chores ?? []).filter((c) => c.is_roster_duty);
+  const oneOffs = (chores ?? []).filter((c) => !c.is_roster_duty);
+  const doneTurns = new Set((logs ?? []).map((l) => l.roster_entry_id));
+  const doneChores = new Set((logs ?? []).map((l) => l.chore_id));
+  const dates = [...new Set((entries ?? []).map((e) => e.duty_date))];
+  const cell = new Map(
+    (entries ?? []).map((e) => [`${e.duty_date}|${e.chore_id}`, e]),
+  );
+  const { data: pendingSwaps } = await supabase
+    .from("swap_requests")
+    .select("roster_entry_id")
+    .eq("requested_by", user.id)
+    .eq("status", "pending");
+  const asked = new Set((pendingSwaps ?? []).map((s) => s.roster_entry_id));
   return (
-    <div className="p-8">
-      <h1 className="font-display text-2xl mb-6">Chores</h1>
+    <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
+      <h1 className="font-display text-3xl">Schedule</h1>
+      <AddChore householdId={householdId} members={members ?? []} />
 
-      <ChoreForm
-        householdId={membership.household_id}
-        members={members ?? []}
-      />
-
-      <div className="mt-8 divide-y divide-rule border-t border-rule">
-        {sortedChores.length ? (
-          sortedChores.map((chore) => {
-            const lastLog = lastCompletedByChore.get(chore.id);
-            const isCompleted = !chore.recurrence_days && !!lastLog;
-            const isOverdue =
-              chore.due_date &&
-              chore.due_date < new Date().toISOString().slice(0, 10);
-
-            return (
-              <div
-                key={chore.id}
-                className={`flex items-center justify-between gap-6 py-4 ${isCompleted ? "opacity-50" : ""}`}
-              >
-                <div>
-                  <p
-                    className={`font-display text-lg ${isCompleted ? "line-through" : ""}`}
-                  >
-                    {chore.name}
-                  </p>
-                  {chore.description && (
-                    <p className="text-sm text-ink/60">{chore.description}</p>
-                  )}
-                  <p className="mt-1 text-sm text-ink/50">
-                    {chore.profiles
-                      ? `Assigned to ${chore.profiles.display_name || chore.profiles.email}`
-                      : "Unassigned"}
-                    {lastLog &&
-                      ` · Last done ${new Date(lastLog.completed_at).toLocaleDateString()}`}
-                  </p>
-                  {chore.due_date && !isCompleted && (
-                    <p
-                      className={`mt-1 text-sm ${isOverdue ? "text-red-600" : "text-ink/50"}`}
-                    >
-                      {isOverdue ? "Overdue since " : "Due "}
-                      {new Date(chore.due_date).toLocaleDateString()}
-                      {chore.recurrence_days && " · Repeats"}
-                    </p>
-                  )}
-                  {!isCompleted && chore.assigned_to === user.id && (
-                    <SwapRequestForm
-                      choreId={chore.id}
-                      householdId={membership.household_id}
-                      members={(members ?? []).filter(
-                        (m) => m.user_id !== user.id,
-                      )}
-                    />
-                  )}
-                </div>
-                <Link
-                  href={`/chores/${chore.id}/roster`}
-                  className="text-xs text-pine underline"
+      {dates.length ? (
+        <div className="max-h-[70vh] overflow-auto rounded-xl border border-rule bg-white">
+          <table className="w-full text-left text-sm">
+            <thead className="sticky top-0 bg-pine-light">
+              <tr>
+                <th className="p-3">Date</th>
+                {duties.map((d) => (
+                  <th key={d.id} className="p-3">
+                    {d.name}
+                    <RemoveButton choreId={d.id} name={d.name} />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-rule">
+              {dates.map((date) => (
+                <tr
+                  key={date}
+                  className={date === today ? "bg-amber-light" : ""}
                 >
-                  Manage roster
-                </Link>
-                <div className="flex shrink-0 items-center gap-4">
-                  <span className="rounded-full bg-amber-light px-2.5 py-1 text-xs text-amber">
-                    {chore.points} pt{chore.points === 1 ? "" : "s"}
-                  </span>
-                  {isCompleted ? (
-                    <span className="text-sm text-pine">Done</span>
+                  <td className="whitespace-nowrap p-3 text-ink/60">
+                    {date === today ? "Today" : formatDay(date)}
+                  </td>
+                  {duties.map((d) => {
+                    const e = cell.get(`${date}|${d.id}`);
+                    if (!e)
+                      return (
+                        <td key={d.id} className="p-3 text-ink/30">
+                          –
+                        </td>
+                      );
+                    const mine = e.assignee_ids.includes(user.id);
+                    return (
+                      <td
+                        key={d.id}
+                        className={`p-3 ${mine ? "font-semibold text-pine" : ""}`}
+                      >
+                        {e.assignee_ids
+                          .map((id) => names.get(id) ?? "Left")
+                          .join(" & ")}
+                        {doneTurns.has(e.id)
+                          ? " ✓"
+                          : mine && (
+                              <>
+                                {date <= today && <DoneButton entryId={e.id} />}
+                                {date >= today &&
+                                  (asked.has(e.id) ? (
+                                    <span className="ml-2 text-xs font-normal text-amber">
+                                      asked
+                                    </span>
+                                  ) : (
+                                    <SwapButton
+                                      entryId={e.id}
+                                      others={[...names]
+                                        .filter(
+                                          ([id]) =>
+                                            !e.assignee_ids.includes(id),
+                                        )
+                                        .map(([id, name]) => ({ id, name }))}
+                                    />
+                                  ))}
+                              </>
+                            )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-sm text-ink/60">
+          No rotating chores yet. Tap “Add chore” to make your sheet.
+        </p>
+      )}
+
+      {oneOffs.length > 0 && (
+        <section className="rounded-xl border border-rule bg-white p-5">
+          <h2 className="mb-2 font-display text-lg">One-time chores</h2>
+          <div className="divide-y divide-rule">
+            {oneOffs.map((c) => {
+              const finished = !c.recurrence_days && doneChores.has(c.id);
+              return (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between gap-4 py-3 text-sm"
+                >
+                  <div>
+                    <p
+                      className={
+                        finished ? "text-ink/40 line-through" : "font-medium"
+                      }
+                    >
+                      {c.name}
+                    </p>
+                    <p className="text-xs text-ink/50">
+                      {(c.assigned_to && names.get(c.assigned_to)) ||
+                        "Unassigned"}
+                      {!finished &&
+                        c.due_date &&
+                        ` · ${c.due_date < today ? "Overdue since" : "Due"} ${formatDay(c.due_date)}`}
+                    </p>
+                    {!finished && c.assigned_to === user.id && (
+                      <SwapRequestForm
+                        choreId={c.id}
+                        householdId={householdId}
+                        members={(members ?? []).filter(
+                          (m) => m.user_id !== user.id,
+                        )}
+                      />
+                    )}
+                  </div>
+                  {finished ? (
+                    <span className="text-pine">Done</span>
                   ) : (
-                    <MarkDoneButton
-                      choreId={chore.id}
-                      householdId={membership.household_id}
-                    />
+                    <MarkDoneButton choreId={c.id} householdId={householdId} />
                   )}
                 </div>
-              </div>
-            );
-          })
-        ) : (
-          <p className="py-6 text-ink/50">No chores yet — add one above.</p>
-        )}
-      </div>
-      <AIFeatureButton
-        feature="weekly-summary"
-        householdId={membership.household_id}
-        label="Generate weekly summary"
-      />
-      <AIFeatureButton
-        feature="auto-suggest"
-        householdId={membership.household_id}
-        label="Suggest chore rotation"
-      />
-      <AIFeatureButton
-        feature="nudge"
-        householdId={membership.household_id}
-        label="Check for overdue chores"
-      />
-      <AIFeatureButton
-        feature="roast-mode"
-        householdId={membership.household_id}
-        label="Roast us"
-      />
-      <AIFeatureButton
-        feature="household-personality"
-        householdId={membership.household_id}
-        label="What's our household personality?"
-      />
-    </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+    </main>
   );
 }
