@@ -3,6 +3,7 @@
 import { useState, type SyntheticEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import Link from "next/link";
 
 export default function SignUpPage() {
   const [email, setEmail] = useState("");
@@ -50,6 +51,7 @@ export default function SignUpPage() {
           className="w-full rounded border px-3 py-2"
         />
         {error && <p className="text-sm text-red-600">{error}</p>}
+
         <button
           type="submit"
           disabled={loading}
@@ -57,6 +59,12 @@ export default function SignUpPage() {
         >
           {loading ? "Signing up..." : "Sign Up"}
         </button>
+        <p className="text-center text-sm text-ink/60">
+          Already have an account?{" "}
+          <Link href="/login" className="text-pine underline">
+            Log in
+          </Link>
+        </p>
       </form>
     </div>
   );

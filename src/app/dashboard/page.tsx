@@ -84,7 +84,7 @@ export default async function DashboardPage() {
           <p className="mt-1">Nothing scheduled for you yet.</p>
         )}
       </section>
-
+      <AIPanel householdId={householdId} />
       <section className="rounded-xl border border-rule bg-white p-5">
         <h2 className="mb-2 font-display text-lg">This week</h2>
         {week.length ? (
@@ -118,8 +118,6 @@ export default async function DashboardPage() {
           </div>
         )}
       </section>
-
-      <AIPanel householdId={householdId} />
     </main>
   );
 }

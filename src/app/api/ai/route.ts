@@ -153,12 +153,19 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    // Drop empty names so the AI doesn't comment on them
+    const cleanPrompt = prompt.replace(/"display_name":null,?/g, "");
+
     const text = await getAIResponse(
-      prompt,
+      `${cleanPrompt}
+
+Reply in plain text with no Markdown. Call people by their display_name, or the part of their email before the @.`,
       household?.ai_provider ?? null,
       household?.ai_api_key ?? null,
     );
-    return NextResponse.json({ result: text });
+
+    // Remove any bold marks the model adds anyway
+    return NextResponse.json({ result: text.replaceAll("**", "") });
   } catch (err) {
     console.error("AI route error:", err);
     return NextResponse.json({ error: "AI request failed" }, { status: 500 });

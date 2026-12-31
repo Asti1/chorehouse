@@ -1,19 +1,32 @@
 @import "tailwindcss";
 
 @theme {
-  --color-paper: #faf7f0;
-  --color-ink: #221f1a;
-  --color-rule: #ded6c4;
-  --color-pine: #2f6b5a;
-  --color-pine-light: #e7efec;
-  --color-amber: #b5752a;
-  --color-amber-light: #f6ead9;
-  --font-display: "Fraunces", serif;
+  --color-paper: #ffffff;
+  --color-ink: #111111;
+  --color-rule: #111111;
+  --color-pine: #111111; /* buttons and links */
+  --color-pine-light: #ffe45c; /* highlighter */
+  --color-amber: #6b5500;
+  --color-amber-light: #fff3a8;
+  --font-display: "Inter", sans-serif;
   --font-sans: "Inter", sans-serif;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
 }
 
 body {
   background-color: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-sans);
+}
+
+.font-display {
+  font-weight: 700;
+}
+
+/* square off the buttons, keep avatars round */
+button.rounded-full,
+a.rounded-full,
+select.rounded-full {
+  border-radius: 4px;
 }

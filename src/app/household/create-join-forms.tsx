@@ -19,12 +19,6 @@ export default function HouseholdPage() {
   return (
     <div className="flex min-h-screen items-center justify-center">
       <div className="w-full max-w-sm space-y-8">
-        <Link
-          href="/household/settings"
-          className="text-sm text-pine underline"
-        >
-          AI settings
-        </Link>
         <form action={createFormAction} className="space-y-4">
           <h2 className="text-xl font-semibold">Create a household</h2>
           <input

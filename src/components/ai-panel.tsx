@@ -3,19 +3,31 @@
 import { useState } from "react";
 
 const TOOLS = [
-  { id: "weekly-summary", label: "Weekly summary" },
-  { id: "auto-suggest", label: "Suggest rotation" },
-  { id: "nudge", label: "Check overdue" },
-  { id: "roast-mode", label: "Roast us" },
-  { id: "household-personality", label: "Our personality" },
+  {
+    id: "weekly-summary",
+    title: "Week in review",
+    about: "Who did what in the last 7 days",
+  },
+  {
+    id: "roast-mode",
+    title: "Roast us",
+    about: "Friendly teasing for whoever did least",
+  },
+  {
+    id: "household-personality",
+    title: "House personality",
+    about: "What your habits say about you",
+  },
 ];
 
 export default function AIPanel({ householdId }: { householdId: string }) {
-  const [result, setResult] = useState("");
   const [active, setActive] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState("");
 
   async function run(feature: string) {
     setActive(feature);
+    setLoading(true);
     setResult("");
     try {
       const res = await fetch("/api/ai", {
@@ -28,25 +40,48 @@ export default function AIPanel({ householdId }: { householdId: string }) {
     } catch {
       setResult("Something went wrong. Try again.");
     }
-    setActive("");
+    setLoading(false);
   }
 
   return (
-    <section className="rounded-xl border border-rule bg-white p-5">
-      <h2 className="mb-3 font-display text-lg">Ask the house AI</h2>
-      <div className="flex flex-wrap gap-2">
+    <section>
+      <h2 className="mb-2 font-display text-lg">Ask the house AI</h2>
+      <div className="grid gap-3 sm:grid-cols-3">
         {TOOLS.map((t) => (
           <button
             key={t.id}
             onClick={() => run(t.id)}
-            disabled={!!active}
-            className="rounded-full border border-pine px-3 py-1.5 text-sm text-pine disabled:opacity-50"
+            disabled={loading}
+            aria-pressed={active === t.id}
+            className={`rounded-lg border border-rule p-3 text-left disabled:opacity-60 ${active === t.id ? "bg-pine-light" : ""}`}
           >
-            {active === t.id ? "Thinking…" : t.label}
+            <span className="block text-sm font-bold">{t.title}</span>
+            <span className="block text-xs text-ink/60">{t.about}</span>
           </button>
         ))}
       </div>
-      {result && <p className="mt-4 whitespace-pre-line text-sm">{result}</p>}
+
+      {active && (
+        <div
+          aria-live="polite"
+          className="mt-3 rounded-lg border border-rule p-4 text-sm"
+        >
+          <p className="whitespace-pre-line">
+            {loading ? "Thinking…" : result}
+          </p>
+          {!loading && (
+            <button
+              onClick={() => {
+                setActive("");
+                setResult("");
+              }}
+              className="mt-3 text-xs underline"
+            >
+              Close
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

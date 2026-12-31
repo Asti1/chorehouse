@@ -18,7 +18,7 @@ export default async function NotificationsPage() {
     .order("created_at", { ascending: false });
 
   return (
-    <div className="p-8">
+    <div className="mx-auto max-w-3xl px-6 py-8">
       <h1 className="font-display text-2xl mb-6">Notifications</h1>
 
       <div className="max-w-lg divide-y divide-rule border-t border-rule">

@@ -1,11 +1,20 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { createHousehold, joinHousehold } from "@/lib/actions/household";
+import Link from "next/link";
 import CreateJoinForms from "./create-join-forms";
 import CopyInviteButton from "./copy-invite-button";
 import LeaveButton from "./leave-button";
 
-export default async function HouseholdPage() {
+const TIME_ZONE = "America/Los_Angeles";
+const formatDay = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+
+export default async function HousePage() {
   const supabase = await createClient();
   const {
     data: { user },
@@ -17,88 +26,139 @@ export default async function HouseholdPage() {
     .select("household_id, households(name, invite_code)")
     .eq("user_id", user.id)
     .maybeSingle();
+  if (!membership?.households) return <CreateJoinForms />;
 
-  if (!membership || !membership.households) {
-    return <CreateJoinForms />;
-  }
-
-  const household = membership.households;
   const householdId = membership.household_id;
+  const household = membership.households;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+  const weekAgo = Date.now() - 7 * 86400000;
 
-  const { data: members } = await supabase
-    .from("household_members")
-    .select("user_id, profiles(display_name, email)")
-    .eq("household_id", householdId);
+  const [
+    { data: members },
+    { data: chores },
+    { data: entries },
+    { data: logs },
+  ] = await Promise.all([
+    supabase
+      .from("household_members")
+      .select("user_id, profiles(display_name, email)")
+      .eq("household_id", householdId),
+    supabase
+      .from("chores")
+      .select(
+        "id, name, points, assigned_to, due_date, recurrence_days, is_roster_duty",
+      )
+      .eq("household_id", householdId),
+    supabase
+      .from("chore_roster_entries")
+      .select("id, chore_id, duty_date, assignee_ids")
+      .eq("household_id", householdId)
+      .order("duty_date"),
+    supabase
+      .from("chore_logs")
+      .select("chore_id, roster_entry_id, completed_by, completed_at")
+      .eq("household_id", householdId),
+  ]);
 
-  const sevenDaysAgo = new Date(
-    Date.now() - 7 * 24 * 60 * 60 * 1000,
-  ).toISOString();
-  const { data: recentLogs } = await supabase
-    .from("chore_logs")
-    .select("chores(points)")
-    .eq("household_id", householdId)
-    .gte("completed_at", sevenDaysAgo);
+  const choreById = new Map((chores ?? []).map((c) => [c.id, c]));
+  const pointsFor = (choreId: string) => choreById.get(choreId)?.points ?? 0;
+  const doneTurns = new Set((logs ?? []).map((l) => l.roster_entry_id));
+  const doneChores = new Set((logs ?? []).map((l) => l.chore_id));
 
-  const pointsThisWeek = (recentLogs ?? []).reduce(
-    (sum, log) => sum + (log.chores?.points ?? 0),
-    0,
+  const missed = (entries ?? []).filter(
+    (e) => e.duty_date < today && !doneTurns.has(e.id),
   );
-  const choresDone = recentLogs?.length ?? 0;
+  const overdue = (chores ?? []).filter(
+    (c) =>
+      !c.is_roster_duty &&
+      c.due_date &&
+      c.due_date < today &&
+      (c.recurrence_days || !doneChores.has(c.id)),
+  );
 
-  const today = new Date().toISOString().slice(0, 10);
-  const { count: overdueCount } = await supabase
-    .from("chores")
-    .select("id", { count: "exact", head: true })
-    .eq("household_id", householdId)
-    .lt("due_date", today);
+  const people = (members ?? [])
+    .map((m) => {
+      const mine = (logs ?? []).filter((l) => l.completed_by === m.user_id);
+      const myMissed = missed.filter((e) => e.assignee_ids.includes(m.user_id));
+      const earned = mine.reduce((sum, l) => sum + pointsFor(l.chore_id), 0);
+      const lost =
+        myMissed.reduce((sum, e) => sum + pointsFor(e.chore_id), 0) +
+        overdue
+          .filter((c) => c.assigned_to === m.user_id)
+          .reduce((sum, c) => sum + c.points, 0);
+
+      return {
+        id: m.user_id,
+        name:
+          m.profiles?.display_name ||
+          m.profiles?.email.split("@")[0] ||
+          "Unknown",
+        next: (entries ?? []).find(
+          (e) => e.duty_date >= today && e.assignee_ids.includes(m.user_id),
+        ),
+        week: mine.filter(
+          (l) => l.completed_at && Date.parse(l.completed_at) >= weekAgo,
+        ).length,
+        missed: myMissed.length,
+        score: earned - lost,
+      };
+    })
+    .sort((a, b) => b.score - a.score);
 
   return (
-    <div className="mx-auto max-w-3xl p-8">
-      <h1 className="font-display text-2xl mb-6">Household</h1>
+    <main className="mx-auto max-w-3xl space-y-5 px-6 py-8">
+      <h1 className="font-display text-3xl">{household.name}</h1>
 
-      <div className="grid max-w-lg grid-cols-3 gap-3 mb-5">
-        <div className="rounded-lg bg-amber-light p-4">
-          <p className="text-sm text-ink/60">Points this week</p>
-          <p className="text-2xl font-medium">{pointsThisWeek}</p>
-        </div>
-        <div className="rounded-lg bg-amber-light p-4">
-          <p className="text-sm text-ink/60">Chores done</p>
-          <p className="text-2xl font-medium">{choresDone}</p>
-        </div>
-        <div className="rounded-lg bg-red-50 p-4">
-          <p className="text-sm text-red-700">Overdue</p>
-          <p className="text-2xl font-medium text-red-700">
-            {overdueCount ?? 0}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-pine-light p-6">
+        <div>
+          <p className="text-sm text-pine">
+            Invite your housemates with this code
           </p>
+          <p className="mt-1 font-mono text-2xl">{household.invite_code}</p>
         </div>
-      </div>
+        <CopyInviteButton inviteCode={household.invite_code} />
+      </section>
 
-      <div className="max-w-lg rounded-lg border border-rule bg-white p-5">
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="font-display text-xl">{household.name}</h2>
-          <div className="flex items-center gap-2">
-            <code className="rounded bg-amber-light px-2 py-1 text-sm">
-              {household.invite_code}
-            </code>
-            <CopyInviteButton inviteCode={household.invite_code} />
-          </div>
-        </div>
-
+      <section className="rounded-xl border border-rule bg-white p-5">
+        <h2 className="mb-2 font-display text-lg">Housemates and points</h2>
         <div className="divide-y divide-rule">
-          {(members ?? []).map((member) => (
-            <div key={member.user_id} className="flex items-center gap-3 py-2">
-              <span className="text-sm">
-                {member.profiles?.display_name || member.profiles?.email}
+          {people.map((p) => (
+            <div key={p.id} className="flex items-center gap-4 py-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-light font-medium uppercase text-amber">
+                {p.name[0]}
               </span>
-              {member.user_id === user.id && (
-                <span className="text-xs text-ink/40">you</span>
-              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">
+                  {p.name}{" "}
+                  {p.id === user.id && (
+                    <span className="font-normal text-ink/40">(you)</span>
+                  )}
+                </p>
+                <p className="text-xs text-ink/60">
+                  {p.next
+                    ? `Next: ${choreById.get(p.next.chore_id)?.name}, ${formatDay(p.next.duty_date)}`
+                    : "No turns coming up"}
+                </p>
+              </div>
+              <div className="text-right">
+                <p
+                  className={`font-display text-lg ${p.score < 0 ? "text-red-600" : "text-pine"}`}
+                >
+                  {p.score} pts
+                </p>
+                <p className="text-xs text-ink/50">
+                  {p.week} done this week
+                  {p.missed > 0 && ` · ${p.missed} missed`}
+                </p>
+              </div>
             </div>
           ))}
         </div>
+      </section>
 
+      <div className="flex items-center justify-between">
         <LeaveButton householdId={householdId} />
       </div>
-    </div>
+    </main>
   );
 }
